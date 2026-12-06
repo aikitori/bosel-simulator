@@ -106,7 +106,7 @@ export class Thrower {
 }
 
 /** Teamfarbe mit hellen Streifen, damit man das Rollen sieht. */
-function ballTexture(color: string): THREE.CanvasTexture {
+export function ballTexture(color: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 64;
   c.height = 32;

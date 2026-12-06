@@ -22,7 +22,7 @@
 - **3D thrower view:** animated character with run-up and underhand throw, the camera chases the ball.
 - **Physics:** the ball bounces, rolls, drifts to the road edge and runs straight on in bends – right into the ditch.
 - **Random obstacles:** potholes knock the ball off course, puddles slow it down, stones deflect it.
-- **Kloot in de Sloot:** if the ball lands in the ditch, fish it out with the net in a mini-game – or take a penalty throw.
+- **Kloot in de Sloot:** if the ball lands in the ditch, fish it out of the murky water with a net in a 3D mini-game – or take a penalty throw.
 - **Feel:** synthesized sound (throw, bounces, rolling, splash), vibration, ball trail, fly-over of the course before each match.
 - **Two teams on one device:** take turns or play the traditional way (whoever is behind throws). Optional player names per team.
 - **Offline practice course** and saved routes with a best-score record per route.
@@ -32,7 +32,7 @@
 
 1. Put your finger on the screen: the thrower starts the run-up and swings back.
 2. Flick upwards and let go when the marker is in the green zone – the release moment sets the launch angle. Too early slams the ball into the road, too late lobs it high. The faster the flick, the farther; flick at an angle to aim, curve the flick to put spin on the ball. Mind the bends!
-3. If the ball ends up in the ditch, fish it out with the net (move with your finger, release to scoop – not while it's under water). Three tries in ten seconds, otherwise +1 penalty throw. Play continues where the ball left the road.
+3. If the ball ends up in the ditch, it sinks out of sight. Move the net with your finger and release to scoop blindly; bubbles rise above the ball, and after every miss more of them plus a warm/cold hint. Three tries in 15 seconds, otherwise +1 penalty throw. Play continues where the ball left the road.
 4. The team that reaches the finish with fewer throws wins. Tap to fast-forward a throw.
 
 ## Development

@@ -456,6 +456,7 @@ footer {
 }
 .kescher-head p {
   margin: 4px 0 0;
+  min-height: 2.5em;
   opacity: 0.85;
 }
 .kescher-canvas {
