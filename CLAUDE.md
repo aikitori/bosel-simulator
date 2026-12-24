@@ -25,6 +25,8 @@ Boßeln auf echten Straßen: Strecke aus OpenStreetMap wählen, zwei Teams werfe
   in OSM-artige Elemente, damit `scenery.ts`/`routing.ts` gleich bleiben. Overpass nur noch im Hintergrund
   für Einzelbäume, Baumreihen, Hecken (`fetchExtras`, gecacht als Korridore) und als Routing-Notlösung.
   Kacheln und Korridore liegen 60 Tage in IndexedDB (`src/osm/cache.ts`). Keine `.ru`-Server verwenden.
+- Kescher-Spiel: Logik und Schwierigkeit in `src/game/pool.ts` (Fangquote per simulierter Spieler, `test/pool.test.ts`).
+  Nur `SINK_CHANCE` (physics.ts) der Kugeln am Graben versinkt (`ditch`), der Rest bleibt an der Böschung (`bank`).
 - Dev-Server nicht mit `pkill -f "vite …"` beenden – das trifft die eigene Shell; stattdessen PID merken.
 - Overpass/Nominatim brauchen eine Browser-Kennung; `curl` ohne `-A` bekommt 406.
 - Kulisse aus OSM: `src/osm/scenery.ts` (Parser) → `Course.trees/areas/hedges/waterways/buildings`,

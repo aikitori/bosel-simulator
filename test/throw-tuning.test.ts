@@ -31,7 +31,7 @@ function play(timing: number, angle: number, power: number, n = 40) {
       i + 1,
     );
     gained += res.gained;
-    if (res.outcome === 'ditch') ditch++;
+    if (res.outcome === 'ditch' || res.outcome === 'bank') ditch++;
   }
   return { meters: gained / n, ditch: ditch / n };
 }

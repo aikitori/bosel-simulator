@@ -39,7 +39,7 @@ describe('Wurf', () => {
 
   it('schräg geworfen landet die Kugel im Graben, weiter geht es am Straßenrand', () => {
     const r = simulateThrow(straight(), { s: 100, d: 0 }, { yaw: 0.4, power: 0.7 });
-    expect(r.outcome).toBe('ditch');
+    expect(['bank', 'ditch']).toContain(r.outcome);
     expect(Math.abs(r.rest.d)).toBeLessThanOrEqual(2.5);
     expect(r.rest.s).toBeGreaterThan(100);
     expect(r.final.z).toBeLessThan(0);
@@ -121,6 +121,11 @@ describe('Bordstein', () => {
 
   it('auf dem Land ohne Bordstein landet dieselbe Kugel im Graben', () => {
     const land = buildCourse('land', { lat: 53, lon: 7 }, { points: [{ x: 0, y: 0 }, { x: 0, y: 2000 }], halfWidth: [2.5], surface: ['asphalt'], roadside: ['ditch'] });
-    expect(simulateThrow(land, { s: 0, d: 0 }, { yaw: 0.12, power: 0.6 }, 3).outcome).toBe('ditch');
+    // die meisten Kugeln bleiben an der Böschung hängen, nur ein Teil muss gefischt werden
+    const outcomes = Array.from({ length: 200 }, (_, i) => simulateThrow(land, { s: 0, d: 0 }, { yaw: 0.12, power: 0.6 }, i).outcome);
+    expect(outcomes.every((o) => o === 'bank' || o === 'ditch')).toBe(true);
+    const wet = outcomes.filter((o) => o === 'ditch').length;
+    expect(wet).toBeGreaterThan(25);
+    expect(wet).toBeLessThan(75);
   });
 });

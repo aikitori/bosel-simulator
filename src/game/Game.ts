@@ -26,6 +26,7 @@ export interface Resume {
 const OUTCOME_TEXT: Record<Outcome, string> = {
   road: '',
   verge: 'auf der Bankette',
+  bank: 'am Grabenrand hängen geblieben',
   ditch: 'Kloot in de Sloot!',
   out: 'Im Aus! Weiter, wo sie die Straße verlassen hat.',
   finish: 'Im Ziel!',
@@ -400,7 +401,7 @@ export class Game {
     table.append(head);
     row('Würfe', (i) => (m.teams[i].finished ? `${m.teams[i].throws}` : `${m.teams[i].throws}, nicht im Ziel`));
     row('Weitester Wurf', (i) => `${Math.round(m.teams[i].longest)} m`);
-    row('Im Graben', (i) => `${m.teams[i].ditches}`);
+    row('Graben/Aus', (i) => `${m.teams[i].ditches}`);
     row('Strafwürfe', (i) => `${m.teams[i].penalties}`);
     box.append(el('p', 'muted', `${this.course.name} · ${(this.course.length / 1000).toFixed(2)} km`), table);
     box.append(this.recordLine(w));

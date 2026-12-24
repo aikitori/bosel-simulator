@@ -33,7 +33,7 @@
 
 1. Put your finger on the screen: the thrower starts the run-up and swings back.
 2. Flick upwards and let go when the marker is in the green zone – the release moment sets the launch angle. Too early slams the ball into the road, too late lobs it high. The faster the flick, the farther; flick at an angle to aim, curve the flick to put spin on the ball. Mind the bends!
-3. If the ball ends up in the ditch, it sinks out of sight. Move the net with your finger and release to scoop blindly; bubbles rise above the ball, and after every miss more of them plus a warm/cold hint. Three tries in 15 seconds, otherwise +1 penalty throw. Play continues where the ball left the road.
+3. Balls that leave the road mostly get stuck on the bank. Some sink into the ditch and roll away out of sight: move the net with your finger and release to scoop blindly. Bubbles show where the ball was a moment ago – some are just marsh gas – and every miss gives a warm/cold hint. Three tries in 14 seconds, otherwise +1 penalty throw. Play continues where the ball left the road.
 4. The team that reaches the finish with fewer throws wins. Tap to fast-forward a throw.
 
 ## Development

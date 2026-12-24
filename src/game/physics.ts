@@ -10,6 +10,8 @@ const G = 9.81;
 const DT = 1 / 240;
 const FRAME_EVERY = 4; // → 60 Bilder pro Sekunde
 const MAX_TIME = 45;
+/** Anteil der Kugeln am Graben, die ganz ins Wasser rollen; die übrigen hängen im Gras der Böschung. */
+const SINK_CHANCE = 0.25;
 const RELEASE_HEIGHT = 0.35;
 /** Rollwiderstand als Anteil von g je Belag, Bankette ist Gras. */
 const ROLL: Record<Surface | 'verge', number> = {
@@ -119,7 +121,8 @@ export interface Frame {
   z: number;
 }
 
-export type Outcome = 'road' | 'verge' | 'ditch' | 'out' | 'finish';
+/** `bank`: an der Grabenböschung hängen geblieben, `ditch`: im Wasser versunken (Kescher-Spiel). */
+export type Outcome = 'road' | 'verge' | 'bank' | 'ditch' | 'out' | 'finish';
 
 export interface ThrowResult {
   frames: Frame[];
@@ -341,18 +344,21 @@ export function simulateThrow(
     if (step % FRAME_EVERY === 0) frames.push({ x, y, z });
   }
 
+  if (outcome === 'ditch' && rand() >= SINK_CHANCE) outcome = 'bank';
+  const offRoad = outcome === 'ditch' || outcome === 'bank' || outcome === 'out';
+
   frames.push({ x, y, z });
   const final = { x, y, z };
 
   // Liegt die Kugel neben der Straße, rutscht sie sichtbar in den Graben
-  if ((outcome === 'ditch' || outcome === 'out') && !branchAt(course, lastInside, hint, VERGE + 0.1)) {
-    const sink = outcome === 'ditch' ? -0.55 : 0;
+  if (offRoad && !branchAt(course, lastInside, hint, VERGE + 0.1)) {
+    const sink = outcome === 'ditch' ? -0.55 : outcome === 'bank' ? -0.15 : 0;
     // nach außen bis zur Grabensohle rollen
     const pos = project(course, { x, y }, hint);
     const at = pointAt(course, pos.s);
     const h = headingAt(course, pos.s);
     const side = Math.sign(pos.d) || 1;
-    const target = course.halfWidth[pos.idx] + VERGE + 1;
+    const target = course.halfWidth[pos.idx] + VERGE + (outcome === 'bank' ? 0.1 : 1);
     const shift = Math.max(0, target - Math.abs(pos.d));
     for (let i = 1; i <= 12; i++) {
       const d = side * (Math.abs(pos.d) + shift * (i / 12));
@@ -366,7 +372,7 @@ export function simulateThrow(
     const end = pointAt(course, course.length);
     rest = { s: course.length, d: 0, p: end.p };
   } else {
-    const restFrom = outcome === 'ditch' || outcome === 'out' ? lastInside : { x, y };
+    const restFrom = offRoad ? lastInside : { x, y };
     const pos = project(course, restFrom, hint);
     const hw = course.halfWidth[pos.idx];
     const side = Math.abs(pos.d) > hw ? branchAt(course, restFrom, pos.idx, Math.abs(pos.d) <= hw + VERGE ? 0 : VERGE + 0.1) : undefined;

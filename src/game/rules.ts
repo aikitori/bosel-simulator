@@ -88,7 +88,7 @@ export function recordThrow(m: Match, rest: Spot, gained: number, outcome: Outco
   t.s = rest.s;
   t.d = rest.d;
   t.at = rest.at;
-  if (outcome === 'ditch' || outcome === 'out') t.ditches++;
+  if (outcome === 'ditch' || outcome === 'bank' || outcome === 'out') t.ditches++;
   t.longest = Math.max(t.longest, gained);
   if (outcome === 'finish') t.finished = true;
   m.current = nextTeam(m);

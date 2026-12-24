@@ -1,7 +1,7 @@
 /**
  * Minispiel „Kloot in de Sloot“: Die Kugel versinkt im trüben Graben und rollt langsam über den Grund.
- * Man fischt blind: Kescher mit dem Finger führen, loslassen zum Fischen. Ab und zu steigen Blasen
- * über der Kugel auf, nach jedem Fehlversuch deutlich mehr – dazu „warm/kalt“. Drei Versuche, 15 Sekunden.
+ * Man fischt blind: Kescher mit dem Finger führen, loslassen zum Fischen. Ab und zu steigen Blasen auf,
+ * manche sind aber nur Faulgas; nach einem Fehlversuch hilft „warm/kalt“. Spiellogik und Schwierigkeit: `pool.ts`.
  *
  * Eigene kleine Three.js-Szene: Blick schräg von oben in den Graben, die Strömung läuft
  * von links nach rechts (+x). Wasserspiegel bei y = 0, Grabenmitte bei z = 0.
@@ -10,10 +10,11 @@ import * as THREE from 'three';
 import { loadAssets, type Assets, type Part } from './assets';
 import { buzz, sound } from './audio';
 import { BALL_RADIUS } from './physics';
+import { POOL, Pool } from './pool';
 import { ballTexture } from './Scene3D';
 
-const TIME = 15;
-const TRIES = 3;
+const TIME = POOL.time;
+const TRIES = POOL.tries;
 /** Halbe Breite des Wasserspiegels (m). */
 const WATER = 0.62;
 /** Kescherring (m). */
@@ -592,14 +593,7 @@ export async function kescher(host: HTMLElement, ballColor: string): Promise<boo
     const flow = 0.12;
     const lim = WATER - BALL - 0.06;
     // Kugel sinkt sichtbar ab und liegt dann im Trüben; sie rollt langsam mit der Strömung
-    const ball = {
-      x: sp.min + width * (0.25 + r() * 0.5),
-      z: (r() - 0.5) * lim * 1.4,
-      vx: (r() < 0.5 ? -1 : 1) * width * 0.025,
-      vz: (r() - 0.5) * 0.05,
-      sink: 0,
-      nextBubble: 2.2,
-    };
+    const ball = new Pool(width, lim, r);
     const netPos = new THREE.Vector3(0, HOVER, 0.25);
     const netTarget = netPos.clone();
     let down = false;
@@ -608,12 +602,11 @@ export async function kescher(host: HTMLElement, ballColor: string): Promise<boo
     let tries = TRIES;
     let left = TIME;
     let done = false;
-    let hintAt = -1;
     splash(ball.x, 0, ball.z, 14, 0.4);
     ripple(ball.x, ball.z, 0.4, 1.4);
     ripple(ball.x, ball.z, 0.25, 1.0);
 
-    const hint = el('p', '', 'Die Kugel ist im trüben Wasser versunken. Achte auf die Blasen!');
+    const hint = el('p', '', 'Die Kugel rollt über den Grund davon …');
     head.replaceChildren(el('h2', '', 'Kloot in de Sloot!'), hint);
 
     const setStatus = () => {
@@ -660,7 +653,7 @@ export async function kescher(host: HTMLElement, ballColor: string): Promise<boo
       netTarget.set(THREE.MathUtils.clamp(p.x, s.min, s.max), HOVER, THREE.MathUtils.clamp(p.z, -WATER - 0.1, WATER + 0.25));
     };
     canvas.addEventListener('pointerdown', (e) => {
-      if (done || dip >= 0) return;
+      if (done || dip >= 0 || !ball.ready) return;
       canvas.setPointerCapture(e.pointerId);
       down = true;
       pointer(e);
@@ -672,8 +665,8 @@ export async function kescher(host: HTMLElement, ballColor: string): Promise<boo
       down = false;
       dip = 0;
       sound.splash();
-      const d = Math.hypot(ball.x - netPos.x, ball.z - netPos.z);
-      if (d < NET_RADIUS + BALL * 0.4) {
+      const result = ball.dip(netPos.x, netPos.z);
+      if (result === 'caught') {
         caught = true;
         buzz(60);
         return;
@@ -681,13 +674,9 @@ export async function kescher(host: HTMLElement, ballColor: string): Promise<boo
       buzz(25);
       tries--;
       setStatus();
-      // Hinweis: kurz danach steigen Blasen über der Kugel auf, je näher, desto mehr
-      const near = d < 0.3 ? 'Ganz nah dran!' : d < 0.6 ? 'Warm …' : 'Kalt – wo steigen die Blasen auf?';
+      const near = { near: 'Knapp! Jetzt ist sie aufgeschreckt.', warm: 'Warm …', cold: 'Kalt – nicht jede Blase kommt von der Kugel.' }[result];
       hint.textContent = tries > 0 ? near : 'Daneben …';
-      hintAt = DIP * 0.5;
-      hintStrength = d < 0.3 ? 14 : d < 0.6 ? 10 : 7;
     };
-    let hintStrength = 0;
     canvas.addEventListener('pointerup', release);
     canvas.addEventListener('pointercancel', release);
 
@@ -709,6 +698,7 @@ export async function kescher(host: HTMLElement, ballColor: string): Promise<boo
     const v = new THREE.Vector3();
     const sc = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
+    let started = false;
     let statusTimer = 0;
     let time = 0;
     let last = performance.now();
@@ -723,7 +713,11 @@ export async function kescher(host: HTMLElement, ballColor: string): Promise<boo
       time += dt;
       const s = span();
 
-      if (!done) {
+      if (!done && ball.ready) {
+        if (!started) {
+          started = true;
+          hint.textContent = 'Wo steckt sie? Achte auf die Blasen – manche sind nur Faulgas.';
+        }
         left -= dt;
         if (left <= 0) {
           left = 0;
@@ -734,32 +728,13 @@ export async function kescher(host: HTMLElement, ballColor: string): Promise<boo
 
       // Kugel sinkt ab und rollt dann langsam über den Grund
       if (!caught) {
-        ball.sink = Math.min(1, ball.sink + dt / 1.1);
+        const from = ball.x;
+        const gas = ball.step(dt);
         const k = ball.sink * ball.sink;
-        ball.x += ball.vx * dt * k;
-        ball.z += ball.vz * dt * k;
-        if (Math.abs(ball.z) > lim) {
-          ball.vz = -ball.vz;
-          ball.z = THREE.MathUtils.clamp(ball.z, -lim, lim);
-        }
-        const edge = width * 0.38;
-        if (Math.abs(ball.x) > edge) {
-          ball.vx = -Math.sign(ball.x) * Math.abs(ball.vx);
-          ball.x = THREE.MathUtils.clamp(ball.x, -edge, edge);
-        }
         ballMesh.position.set(ball.x, -BALL * 0.3 + (FLOOR + BALL * 0.3) * k, ball.z);
-        ballMesh.rotation.z -= (ball.vx * dt * k) / BALL;
-        // ab und zu ein paar Blasen als leiser Hinweis
-        if (!done && ball.sink >= 1 && (ball.nextBubble -= dt) <= 0) {
-          ball.nextBubble = 2.2 + r() * 1.6;
-          bubbleUp(ball.x, ball.z, 2 + Math.floor(r() * 2), 0.06, 0.4);
-        }
+        ballMesh.rotation.z -= (ball.x - from) / BALL;
+        if (gas && !done) bubbleUp(gas.x, gas.z, gas.n, gas.spread, 0.4);
         if (ball.sink < 1 && r() < dt * 12) bubbleUp(ball.x, ball.z, 1, 0.03, 0);
-      }
-      if (hintAt >= 0 && (hintAt -= dt) < 0) {
-        bubbleUp(ball.x, ball.z, hintStrength, 0.05, 1.1, 1.4);
-        ripple(ball.x, ball.z, 0.3, 1.4);
-        ball.nextBubble = 2.5;
       }
 
       // Kescher folgt dem Finger, beim Loslassen ein Schwung bis auf den Grund und wieder hoch
