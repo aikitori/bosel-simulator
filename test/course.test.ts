@@ -46,6 +46,18 @@ describe('Streckenverlauf an Kreuzungen', () => {
     expect(folds(c)).toBe(0);
   });
 
+  it.each([5, 12, 40])('schneidet einen Stichweg von %i m in die Seitenstraße heraus', (len) => {
+    const c = buildCourse('T', origin, raw([{ x: 0, y: 0 }, { x: 101, y: 0 }, { x: 101, y: len }, { x: 101, y: 0 }, { x: 200, y: 0 }]));
+    expect(folds(c)).toBe(0);
+    expect(Math.max(...c.points.map((p) => p.y))).toBeLessThan(2.5);
+    expect(c.length).toBeLessThan(206);
+  });
+
+  it('behält eine lange Wendestrecke', () => {
+    const c = buildCourse('T', origin, raw([{ x: 0, y: 0 }, { x: 300, y: 0 }, { x: 0, y: 0 }]));
+    expect(c.length).toBeGreaterThan(580);
+  });
+
   it('übernimmt Belag, Rand und Breite einer Querstraße nicht', () => {
     const r = raw([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 108, y: 0 }, { x: 200, y: 0 }], 2.3);
     r.halfWidth[1] = 1;

@@ -128,6 +128,9 @@ export function buildCourse(
     side.push(raw.roadside[n - 2]);
   }
 
+  // Stichwege: Rastet ein Wegpunkt in einer Seitenstraße ein, führt die Route hinein und zurück
+  for (const [from, count] of findSpurs(pts)) for (const arr of [pts, hw, surf, side]) arr.splice(from, count);
+
   // 2. kurze Schnipsel (Querstraße, Radweg an der Kreuzung) dem Nachbarabschnitt zuschlagen
   const width = absorbShort(hw, MIN_RUN);
   const surfaces = absorbShort(surf, MIN_RUN);
@@ -147,6 +150,24 @@ export function buildCourse(
   }
   // Aufgeweitete Ecken sind kürzer: Breitenwechsel dort noch einmal strecken
   return { ...line, halfWidth: smoothNumbers(line.halfWidth, 6), ...scenery };
+}
+
+/** Hin und zurück auf derselben Straße: bis zu dieser Länge (Abtastpunkte je Richtung) ein Versehen, darüber gewollt. */
+const MAX_SPUR = 30;
+
+/** Kurze Stichwege als [erster Punkt, Anzahl], von hinten nach vorn (zum Herausschneiden). */
+function findSpurs(pts: Vec2[]): [number, number][] {
+  const spurs: [number, number][] = [];
+  let free = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    let j = 0;
+    while (i - j - 1 >= free && i + j + 1 < pts.length && dist(pts[i - j - 1], pts[i + j + 1]) < 1.25 * STEP) j++;
+    if (j < 2 || j > MAX_SPUR) continue;
+    spurs.unshift([i - j + 1, 2 * j]);
+    i += j;
+    free = i + 1;
+  }
+  return spurs;
 }
 
 /** Kürzere Abschnitte (in Abtastpunkten, je `STEP`) mit eigenem Belag/Rand/Breite gelten als Störung. */
@@ -192,6 +213,9 @@ function widenBends(pts: Vec2[], halfWidth: number[]): Vec2[] {
     let tight = false;
     for (let i = 1; i < out.length - 1; i++) {
       if (bendRadius(out, i) >= halfWidth[i] + VERGE + DITCH + BEND_MARGIN) continue;
+      // Wende auf derselben Straße: lässt sich nicht aufweiten, Glätten würde nur die Strecke auffressen
+      const arm = Math.min(4, i, out.length - 1 - i);
+      if (arm > 1 && dist(out[i - arm], out[i + arm]) < STEP) continue;
       tight = true;
       soften.fill(1, Math.max(1, i - 4), Math.min(out.length - 1, i + 5));
     }
