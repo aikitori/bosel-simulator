@@ -1,6 +1,7 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { LatLon } from '../geo';
+import { clearBranches } from '../osm/branches';
 import type { Course, Tree } from '../osm/course';
 import { bboxAround, fetchExtras, fetchRoads, type BBox, type LoadState, type OsmElement } from '../osm/overpass';
 import { parseScenery } from '../osm/scenery';
@@ -291,7 +292,7 @@ export async function loadExtras(course: Course, line: LatLon[]): Promise<Extras
   const wanted = res.elements.filter((e) => e.tags?.natural === 'tree' || e.tags?.natural === 'tree_row' || e.tags?.barrier === 'hedge');
   const proj = new Projection(course.origin);
   const s = parseScenery(wanted, proj, course.points);
-  return { trees: s.trees ?? [], hedges: s.hedges ?? [] };
+  return clearBranches(course.branches ?? [], s.trees ?? [], s.hedges ?? []);
 }
 
 async function reverseName(p: LatLon): Promise<string> {

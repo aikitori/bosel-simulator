@@ -1,5 +1,6 @@
 import { haversine, Projection, type LatLon, type Vec2 } from '../geo';
 import { buildCourse, type Course, type RawRoute, type Roadside, type Surface } from './course';
+import { clearBranches, findBranches, type SideRoad, type Spur } from './branches';
 import type { OsmElement, OsmWay } from './overpass';
 import { parseScenery } from './scenery';
 
@@ -44,6 +45,9 @@ const HALF_WIDTH: Record<string, number> = {
 };
 
 const TOWN = new Set(['residential', 'living_street', 'pedestrian', 'service', 'footway']);
+
+/** Wege, die nicht als Seitenstraße angelegt werden (Gehwege und Pfade säumen fast jede Straße). */
+const MINOR = /^(footway|path|bridleway|steps|cycleway)$/;
 
 interface EdgeInfo {
   halfWidth: number;
@@ -269,7 +273,16 @@ export function courseFromRoute(name: string, r: RoutedLine, sceneryElements: Os
     roadside: infos.map((i) => i.roadside),
   };
   // Kulisse an der geglätteten Strecke ausrichten, damit an abgerundeten Ecken nichts auf der Straße steht
-  const course = buildCourse(name, r.line[0], raw);
+  const trace = { line: [] as Vec2[], spurs: [] as Spur[] };
+  const course = buildCourse(name, r.line[0], raw, undefined, trace);
+  const sideRoads: SideRoad[] = roads
+    .filter((w) => w.tags?.area !== 'yes')
+    .map((w) => {
+      const { halfWidth, surface } = infoOf(w.tags!);
+      return { line: w.geometry.map((g) => proj.toLocal(g)), halfWidth, surface, minor: MINOR.test(w.tags!.highway) };
+    });
+  const branches = findBranches(course, trace.line, sideRoads, trace.spurs);
   const thinned = course.points.filter((_, i) => i % 4 === 0 || i === course.points.length - 1);
-  return { ...course, ...parseScenery(sceneryElements, proj, thinned) };
+  const scenery = parseScenery(sceneryElements, proj, thinned);
+  return { ...course, branches, ...scenery, ...clearBranches(branches, scenery.trees ?? [], scenery.hedges ?? []) };
 }

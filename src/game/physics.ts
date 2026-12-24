@@ -1,4 +1,5 @@
 import { headingAt, pointAt, project, VERGE, type Course, type Surface } from '../osm/course';
+import { branchAt, headingOut, mouthAt } from '../osm/branches';
 import { inside as insideObstacle, type Obstacle, type ObstacleKind } from './obstacles';
 import { mulberry32 } from '../random';
 import type { Vec2 } from '../geo';
@@ -51,6 +52,8 @@ export const TUNING = {
   /** Abwurftempo m/s: Grundwert + Anteil der Kraft. */
   baseSpeed: 8,
   powerSpeed: 18,
+  /** Grundwert beim Wurf aus einer Seitenstraße. */
+  shortSpeed: 3,
   /** Wie stark ein Zeitfehler (s) den Abwurfwinkel ändert, mit Grenzen (rad). */
   timingPitch: 1.1,
   pitchMin: -0.2,
@@ -95,6 +98,21 @@ export function gradeTiming(timing: number): TimingGrade {
   return timing < 0 ? 'early' : 'late';
 }
 
+/** Lage einer Kugel: auf der Strecke, oder (mit `at`) in einer Seitenstraße – dann zählt `s` bis zur Einmündung. */
+export interface Spot {
+  s: number;
+  d: number;
+  at?: { p: Vec2; heading: Vec2 };
+}
+
+/** Standort und Wurfrichtung zu einer Lage. */
+export function stand(course: Course, spot: Spot): { p: Vec2; heading: Vec2 } {
+  if (spot.at) return spot.at;
+  const { p } = pointAt(course, spot.s);
+  const h = headingAt(course, spot.s);
+  return { p: { x: p.x - h.y * spot.d, y: p.y + h.x * spot.d }, heading: h };
+}
+
 export interface Frame {
   x: number;
   y: number;
@@ -107,7 +125,7 @@ export interface ThrowResult {
   frames: Frame[];
   outcome: Outcome;
   /** Wo es weitergeht (bei Graben/Aus: wo die Kugel die Straße verlassen hat). */
-  rest: { s: number; d: number; p: Vec2 };
+  rest: Spot & { p: Vec2 };
   /** Wo die Kugel tatsächlich liegt (für die Darstellung). */
   final: Frame;
   /** Gutgeschriebener Weg entlang der Strecke. */
@@ -118,8 +136,11 @@ export interface ThrowResult {
   hits: { kind: ObstacleKind | 'curb'; frame: number }[];
 }
 
-export function launchSpeed(power: number): number {
-  return TUNING.baseSpeed + TUNING.powerSpeed * Math.max(0, Math.min(1, power));
+/** Abwurftempo; aus der Seitenstraße (`short`) geht auch ein kurzer Wurf zurück zur Strecke. */
+export function launchSpeed(power: number, short = false): number {
+  const p = Math.max(0, Math.min(1, power));
+  const base = short ? TUNING.shortSpeed : TUNING.baseSpeed;
+  return base + (TUNING.baseSpeed + TUNING.powerSpeed - base) * p;
 }
 
 /**
@@ -129,19 +150,18 @@ export function launchSpeed(power: number): number {
  */
 export function simulateThrow(
   course: Course,
-  start: { s: number; d: number },
+  start: Spot,
   input: ThrowInput,
   seed = 1,
   obstacles: Obstacle[] = [],
 ): ThrowResult {
   const rand = mulberry32(seed);
   const base = pointAt(course, start.s);
-  const heading = headingAt(course, start.s);
+  const { p: origin, heading } = stand(course, start);
   const left = { x: -heading.y, y: heading.x };
-  const origin = { x: base.p.x + left.x * start.d, y: base.p.y + left.y * start.d };
 
   const timing = input.release ?? 0;
-  const speed = launchSpeed(input.power) * speedFromTiming(timing);
+  const speed = launchSpeed(input.power, !!start.at) * speedFromTiming(timing);
   const pitch = pitchFromTiming(timing, input.power);
   const cos = Math.cos(input.yaw);
   const sin = Math.sin(input.yaw);
@@ -172,14 +192,23 @@ export function simulateThrow(
 
   for (let step = 1; step * DT < MAX_TIME; step++) {
     const pos = project(course, { x, y }, hint);
-    hint = pos.idx;
-    const hw = course.halfWidth[pos.idx];
-    const ad = Math.abs(pos.d);
+    let hw = course.halfWidth[pos.idx];
+    let ad = Math.abs(pos.d);
+    // Neben der Fahrbahn: vielleicht in einer Seitenstraße (deren Asphalt geht vor Bankette)
+    const branch = ad > hw ? branchAt(course, { x, y }, pos.idx, ad <= hw + VERGE ? 0 : VERGE) : undefined;
+    hint = branch ? branch.branch.idx : pos.idx;
+    if (branch) {
+      hw = branch.hw;
+      ad = Math.abs(branch.d);
+    }
     const onRoad = ad <= hw;
     const inside = ad <= hw + VERGE;
+    const mouth = branch || mouthAt(course, pos.idx, pos.d) > 0.5;
+    // Graben gibt es nur an der Strecke selbst, und nicht in der Einmündung
+    const lost: Outcome = course.roadside[pos.idx] === 'ditch' && !mouth ? 'ditch' : 'out';
     if (inside) lastInside = { x, y };
 
-    if (pos.s >= course.length - 0.3 && pos.idx >= course.points.length - 3) {
+    if (!branch && pos.s >= course.length - 0.3 && pos.idx >= course.points.length - 3) {
       outcome = 'finish';
       break;
     }
@@ -229,7 +258,7 @@ export function simulateThrow(
     }
 
     // Bordstein: im Ort prallt eine flache Kugel von der Kante ab, statt auf den Gehweg zu rollen
-    if (course.roadside[pos.idx] === 'town' && ad > hw && ad < hw + 0.3 && z < CURB_HEIGHT) {
+    if (!mouth && course.roadside[pos.idx] === 'town' && ad > hw && ad < hw + 0.3 && z < CURB_HEIGHT) {
       const seg = course.points[Math.min(pos.idx + 1, course.points.length - 1)];
       const a0 = course.points[pos.idx];
       const sl = Math.hypot(seg.x - a0.x, seg.y - a0.y) || 1;
@@ -265,7 +294,7 @@ export function simulateThrow(
         z = 0;
         if (firstBounce < 0) firstBounce = frames.length;
         if (!inside) {
-          outcome = course.roadside[pos.idx] === 'ditch' ? 'ditch' : 'out';
+          outcome = lost;
           break;
         }
         const soft = !onRoad || inPuddle; // Gras und Wasser schlucken den Aufprall
@@ -280,19 +309,19 @@ export function simulateThrow(
       }
     } else {
       if (!inside) {
-        outcome = course.roadside[pos.idx] === 'ditch' ? 'ditch' : 'out';
+        outcome = lost;
         break;
       }
       const v = Math.hypot(vx, vy);
       if (v < 0.05) break;
-      const mu = (onRoad ? ROLL[course.surface[pos.idx]] : ROLL.verge) + (inPuddle ? PUDDLE_DRAG : 0);
+      const mu = (onRoad ? ROLL[branch ? branch.branch.surface : course.surface[pos.idx]] : ROLL.verge) + (inPuddle ? PUDDLE_DRAG : 0);
       // Querneigung: auf der Fahrbahn leicht, auf der Bankette stärker nach außen
       const seg = course.points[Math.min(pos.idx + 1, course.points.length - 1)];
       const a0 = course.points[pos.idx];
       const sl = Math.hypot(seg.x - a0.x, seg.y - a0.y) || 1;
-      const nx = -(seg.y - a0.y) / sl;
-      const ny = (seg.x - a0.x) / sl;
-      const side = Math.sign(pos.d) || 1;
+      const nx = branch ? -branch.dir.y : -(seg.y - a0.y) / sl;
+      const ny = branch ? branch.dir.x : (seg.x - a0.x) / sl;
+      const side = Math.sign(branch ? branch.d : pos.d) || 1;
       const tilt = (onRoad ? TUNING.camber * (ad / Math.max(hw, 0.5)) : TUNING.vergeSlope) * G * side;
       // Unebenheiten: alle 0,2 s ein neuer kleiner seitlicher Schubs
       if (step % 48 === 0) noise = (rand() - 0.5) * TUNING.bumps;
@@ -316,7 +345,7 @@ export function simulateThrow(
   const final = { x, y, z };
 
   // Liegt die Kugel neben der Straße, rutscht sie sichtbar in den Graben
-  if (outcome === 'ditch' || outcome === 'out') {
+  if ((outcome === 'ditch' || outcome === 'out') && !branchAt(course, lastInside, hint, VERGE + 0.1)) {
     const sink = outcome === 'ditch' ? -0.55 : 0;
     // nach außen bis zur Grabensohle rollen
     const pos = project(course, { x, y }, hint);
@@ -340,6 +369,16 @@ export function simulateThrow(
     const restFrom = outcome === 'ditch' || outcome === 'out' ? lastInside : { x, y };
     const pos = project(course, restFrom, hint);
     const hw = course.halfWidth[pos.idx];
+    const side = Math.abs(pos.d) > hw ? branchAt(course, restFrom, pos.idx, Math.abs(pos.d) <= hw + VERGE ? 0 : VERGE + 0.1) : undefined;
+    if (side) {
+      // in der Seitenstraße: weiter geht es von dort, die Strecke zählt nur bis zur Einmündung
+      if (outcome === 'road' && Math.abs(side.d) > side.hw) outcome = 'verge';
+      const limit = side.hw - 0.3;
+      const d = Math.max(-limit, Math.min(limit, side.d));
+      const p = { x: side.foot.x - side.dir.y * d, y: side.foot.y + side.dir.x * d };
+      rest = { s: side.branch.s, d: 0, p, at: { p, heading: headingOut(course, p, side) } };
+      return { frames, outcome, rest, final, gained: rest.s - start.s, firstBounce: Math.max(0, firstBounce), hits };
+    }
     // weitergespielt wird immer von der Fahrbahn (Bankette: an den Rand gelegt)
     const limit = Math.max(0, hw - 0.3);
     const d = Math.max(-limit, Math.min(limit, pos.d));

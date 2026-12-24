@@ -1,4 +1,4 @@
-import type { Outcome } from './physics';
+import type { Outcome, Spot } from './physics';
 
 /**
  * Spielstand eines Boßel-Duells: zwei Mannschaften, jede mit eigener Kugel. Wer mit weniger
@@ -17,6 +17,8 @@ export interface TeamState {
   setup: TeamSetup;
   s: number;
   d: number;
+  /** Kugel liegt in einer Seitenstraße. */
+  at?: Spot['at'];
   throws: number;
   nextPlayer: number;
   finished: boolean;
@@ -78,13 +80,14 @@ export function decidedEarly(m: Match): boolean {
 }
 
 /** Trägt einen Wurf ein und bestimmt, wer als Nächstes dran ist. */
-export function recordThrow(m: Match, rest: { s: number; d: number }, gained: number, outcome: Outcome): void {
+export function recordThrow(m: Match, rest: Spot, gained: number, outcome: Outcome): void {
   const t = m.teams[m.current];
   m.history.push({ team: m.current, player: currentPlayer(m), gained, outcome });
   t.throws++;
   t.nextPlayer++;
   t.s = rest.s;
   t.d = rest.d;
+  t.at = rest.at;
   if (outcome === 'ditch' || outcome === 'out') t.ditches++;
   t.longest = Math.max(t.longest, gained);
   if (outcome === 'finish') t.finished = true;

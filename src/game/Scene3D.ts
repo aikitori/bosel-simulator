@@ -5,7 +5,7 @@ import type { Vec2 } from '../geo';
 import type { Assets } from './assets';
 import type { Obstacle, ObstacleKind } from './obstacles';
 import { buzz, sound } from './audio';
-import { BALL_RADIUS, launchSpeed, type ThrowResult } from './physics';
+import { BALL_RADIUS, launchSpeed, type ThrowResult, stand, type Spot } from './physics';
 import { surfaceHeight, w3, World } from './world';
 
 /**
@@ -287,17 +287,17 @@ export class Scene3D {
 
   // ---------------------------------------------------------------- Steuerung von außen
 
-  private spotOf(rest: { s: number; d: number }): THREE.Vector3 {
-    const at = pointAt(this.course, rest.s);
-    const h = headingAt(this.course, rest.s);
-    return w3({ x: at.p.x - h.y * rest.d, y: at.p.y + h.x * rest.d });
+  private spotOf(rest: Spot): THREE.Vector3 {
+    return w3(stand(this.course, rest).p);
   }
 
-  setBall(team: number, rest: { s: number; d: number }): void {
+  setBall(team: number, rest: Spot): void {
     const p = this.spotOf(rest);
     this.balls[team].position.copy(p).setY(this.groundAt(p.x, -p.z) + BALL_RADIUS);
   }
 
+  /** Werfer steht in einer Seitenstraße: kurze Würfe möglich. */
+  private shortThrow = false;
   private groundHint = 0;
 
   private groundAt(x: number, y: number): number {
@@ -347,10 +347,11 @@ export class Scene3D {
   }
 
   /** Werfer an seine Kugel stellen und die Kamera hinter ihn setzen. */
-  aim(team: number, color: string, rest: { s: number; d: number }): void {
+  aim(team: number, color: string, rest: Spot): void {
     this.activeBall = team;
+    this.shortThrow = !!rest.at;
     this.thrower.setColor(color);
-    const h = headingAt(this.course, rest.s);
+    const h = stand(this.course, rest).heading;
     this.throwSpot.copy(this.spotOf(rest));
     this.throwDir.set(h.x, 0, -h.y);
     this.throwRight.set(h.y, 0, h.x);
@@ -371,7 +372,7 @@ export class Scene3D {
     }
     const up = new THREE.Vector3(0, 1, 0);
     const dir = this.throwDir.clone().applyAxisAngle(up, aim.yaw);
-    const length = 3 + launchSpeed(aim.power) * 1.2;
+    const length = 3 + launchSpeed(aim.power, this.shortThrow) * 1.2;
     const step = length / ARROW_STEPS;
     // Drall krümmt die Bahn sichtbar (leicht übertrieben, damit man es beim Zielen sieht)
     const turn = (aim.spin ?? 0) * 0.012 * step;

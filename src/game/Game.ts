@@ -1,7 +1,6 @@
 import type { Course } from '../osm/course';
-import { pointAt } from '../osm/course';
 import { OBSTACLE_NAME, placeObstacles, type Obstacle } from './obstacles';
-import { gradeTiming, simulateThrow, type Outcome, type ThrowInput, type TimingGrade } from './physics';
+import { gradeTiming, simulateThrow, stand, type Outcome, type ThrowInput, type TimingGrade } from './physics';
 import { addPenalty, currentPlayer, decidedEarly, isOver, newMatch, recordThrow, winner, type Match, type Order, type TeamSetup } from './rules';
 import type { Assets } from './assets';
 import type { Extras } from '../map/MapPicker';
@@ -239,7 +238,7 @@ export class Game {
       this.scene.hideBall(team, false);
       const meters = `${Math.round(result.gained)} m`;
       const kinds = [...new Set(result.hits.map((h) => OBSTACLE_NAME[h.kind]))];
-      const extra = [TIMING_TEXT[grade], kinds.join(', '), OUTCOME_TEXT[result.outcome]].filter(Boolean).join(' · ');
+      const extra = [TIMING_TEXT[grade], kinds.join(', '), result.rest.at ? 'in der Seitenstraße' : '', OUTCOME_TEXT[result.outcome]].filter(Boolean).join(' · ');
       this.showToast(result.outcome === 'finish' ? `Im Ziel nach ${t.throws} Würfen!` : extra ? `${meters} · ${extra}` : meters, result.outcome);
       this.updateHud();
       const next = () => {
@@ -313,6 +312,13 @@ export class Game {
     const ty = (y: number) => size - (oy + (y - minY) * scale);
     ctx.clearRect(0, 0, size, size);
     ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+    ctx.lineWidth = 2;
+    for (const b of this.course.branches ?? []) {
+      ctx.beginPath();
+      b.points.forEach((p, i) => (i ? ctx.lineTo(tx(p.x), ty(p.y)) : ctx.moveTo(tx(p.x), ty(p.y))));
+      ctx.stroke();
+    }
     ctx.strokeStyle = 'rgba(255,255,255,0.9)';
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -322,7 +328,7 @@ export class Game {
     ctx.fillStyle = '#c8102e';
     ctx.fillRect(tx(end.x) - 4, ty(end.y) - 4, 8, 8);
     this.match.teams.forEach((t) => {
-      const p = pointAt(this.course, t.s).p;
+      const p = stand(this.course, t.at ? t : { s: t.s, d: 0 }).p;
       ctx.fillStyle = t.setup.color;
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 1.5;

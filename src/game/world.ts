@@ -14,6 +14,7 @@ import {
   type Tree,
   type TreeKind,
 } from '../osm/course';
+import { branchAt, mouthAt } from '../osm/branches';
 import type { Assets, Part, TextureName } from './assets';
 import type { Obstacle } from './obstacles';
 import { mulberry32 } from '../random';
@@ -36,7 +37,8 @@ export function surfaceHeight(course: Course, p: Vec2, hint?: number): { h: numb
   const hw = course.halfWidth[pr.idx];
   const ad = Math.abs(pr.d);
   if (ad <= hw) return { h: 0.04 * (1 - ad / Math.max(hw, 0.1)), idx: pr.idx };
-  if (course.roadside[pr.idx] !== 'town') return { h: 0, idx: pr.idx };
+  if (branchAt(course, p, pr.idx, 0)) return { h: BRANCH_H, idx: pr.idx };
+  if (course.roadside[pr.idx] !== 'town' || mouthAt(course, pr.idx, pr.d) > 0.5) return { h: 0, idx: pr.idx };
   const e = ad - hw;
   if (e < 0.02) return { h: 0.12 * (e / 0.02), idx: pr.idx };
   if (e <= WALK) return { h: 0.12, idx: pr.idx };
@@ -66,6 +68,8 @@ const AREA_STYLE: Record<AreaKind, { tex: TextureName; tint: number; tile: numbe
 const WATER = 0x4a6f80;
 /** Gehwegbreite im Ort (optisch; physikalisch zählt die Bankette `VERGE`). */
 const WALK = 1.2;
+/** Höhe der Seitenstraßen über dem Gelände. */
+const BRANCH_H = 0.02;
 /** Punkte (je 2 m), über die Belag und Grabenende auslaufen. */
 const BLEND = 4;
 const CHUNK = 160;
@@ -92,6 +96,7 @@ export class World {
     this.buildAreas();
     this.buildWater();
     this.buildRoad();
+    this.buildBranches();
     this.buildBuildings();
     this.buildTrees();
     this.buildHedges();
@@ -286,6 +291,8 @@ export class World {
     g.computeVertexNormals();
     const mesh = new THREE.Mesh(g, material);
     mesh.receiveShadow = true;
+    // Überblendungen vor Pfützen, Schatten und Pfeil zeichnen
+    if (alpha) mesh.renderOrder = -1;
     this.scene.add(mesh);
   }
 
@@ -337,18 +344,20 @@ export class World {
     for (const run of this.runs(c.roadside)) {
       for (const side of [1, -1]) {
         const at = (i: number, o: number) => side * (c.halfWidth[i] + o);
+        // an Einmündungen laufen Graben und Bordstein flach unter der Seitenstraße durch
+        const low = (i: number, h: number) => h + (-0.01 - h) * mouthAt(c, i, side);
         if (run.value === 'ditch') {
           // Wo der Graben aufhört (Ortseingang), läuft er flach aus statt offen zu enden
           const open = (i: number) =>
             Math.min(1, run.from === 0 ? 1 : (i - run.from) / BLEND, run.to === c.points.length - 1 ? 1 : (run.to - i) / BLEND);
-          const depth = (i: number) => -0.55 * open(i);
-          const wet = (i: number) => bank.clone().lerp(water, open(i));
+          const depth = (i: number) => low(i, -0.55 * open(i));
+          const wet = (i: number) => bank.clone().lerp(water, open(i) * (1 - mouthAt(c, i, side)));
           this.ribbon(
             run.from,
             run.to,
             (i) => [
               { d: at(i, 0), h: 0, c: verge },
-              { d: at(i, VERGE), h: -0.05, c: bank },
+              { d: at(i, VERGE), h: low(i, -0.05), c: bank },
               { d: at(i, VERGE + 0.5), h: depth(i), c: wet(i) },
               { d: at(i, VERGE + DITCH - 0.5), h: depth(i), c: wet(i) },
               { d: at(i, VERGE + DITCH), h: 0, c: bank },
@@ -362,10 +371,10 @@ export class World {
             run.to,
             (i) => [
               { d: at(i, 0), h: 0, c: curb },
-              { d: at(i, 0.02), h: 0.12, c: curb },
-              { d: at(i, 0.16), h: 0.12, c: curb },
-              { d: at(i, 0.18), h: 0.12, c: walk },
-              { d: at(i, WALK), h: 0.12, c: walk },
+              { d: at(i, 0.02), h: low(i, 0.12), c: curb },
+              { d: at(i, 0.16), h: low(i, 0.12), c: curb },
+              { d: at(i, 0.18), h: low(i, 0.12), c: walk },
+              { d: at(i, WALK), h: low(i, 0.12), c: walk },
             ],
             1.2,
             walkMat,
@@ -374,8 +383,8 @@ export class World {
             run.from,
             run.to,
             (i) => [
-              { d: at(i, WALK), h: 0.12, c: lawn },
-              { d: at(i, WALK + 0.4), h: 0.04, c: lawn },
+              { d: at(i, WALK), h: low(i, 0.12), c: lawn },
+              { d: at(i, WALK + 0.4), h: low(i, 0.04), c: lawn },
               { d: at(i, VERGE + DITCH), h: 0, c: lawn },
             ],
             2.5,
@@ -383,6 +392,74 @@ export class World {
           );
         }
       }
+    }
+  }
+
+  /** Seitenstraßen: fein unterteilt, unter der Fahrbahn der Strecke abgetaucht, am Ende ausgeblendet. */
+  private buildBranches(): void {
+    const c = this.course;
+    const COLS = 10;
+    const FINE = 4; // Zwischenpunkte je 2 m
+    for (const b of c.branches ?? []) {
+      const style = SURFACE_TEX[b.surface];
+      const pos: number[] = [];
+      const uv: number[] = [];
+      const col: number[] = [];
+      const idx: number[] = [];
+      const n = b.points.length;
+      const rows = (n - 1) * FINE;
+      const normalAt = (i: number) => {
+        const p = b.points[Math.max(0, i - 1)];
+        const q = b.points[Math.min(n - 1, i + 1)];
+        const l = dist(p, q) || 1;
+        return { x: -(q.y - p.y) / l, y: (q.x - p.x) / l };
+      };
+      for (let r = 0; r <= rows; r++) {
+        const i = Math.min(n - 2, Math.floor(r / FINE));
+        const f = r / FINE - i;
+        const mix = (u: number, v: number) => u + (v - u) * f;
+        const [n0, n1] = [normalAt(i), normalAt(i + 1)];
+        const hw = mix(b.halfWidth[i], b.halfWidth[i + 1]);
+        const alpha = Math.min(1, (rows - r) / (FINE * 4));
+        for (let k = 0; k <= COLS; k++) {
+          const d = hw * ((2 * k) / COLS - 1);
+          const p = {
+            x: mix(b.points[i].x, b.points[i + 1].x) + mix(n0.x, n1.x) * d,
+            y: mix(b.points[i].y, b.points[i + 1].y) + mix(n0.y, n1.y) * d,
+          };
+          const pr = project(c, p, b.idx);
+          const under = Math.abs(pr.d) < c.halfWidth[pr.idx] - 0.3;
+          pos.push(p.x, under ? -0.04 : BRANCH_H, -p.y);
+          uv.push(d / style.tile, (r * 2) / FINE / style.tile);
+          col.push(1, 1, 1, alpha);
+          if (r > 0 && k > 0) {
+            const q = r * (COLS + 1) + k;
+            const o = q - COLS - 1;
+            idx.push(o - 1, q - 1, o, o, q - 1, q);
+          }
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+      g.setIndex(idx);
+      const mesh = new THREE.Mesh(
+        g,
+        // ohne Tiefe: wo sich Seitenstraßen überlappen, gewinnt einfach die spätere (kein Flimmern)
+        new THREE.MeshLambertMaterial({
+          map: this.tex(style.tex),
+          color: style.tint,
+          vertexColors: true,
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      mesh.renderOrder = -2;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
     }
   }
 
@@ -626,7 +703,9 @@ export class World {
     for (let s = 100; s < c.length - 20; s += 100) {
       const at = pointAt(c, s);
       const off = c.halfWidth[at.idx] + 0.6;
-      const p = { x: at.p.x - n[at.idx].x * off, y: at.p.y - n[at.idx].y * off };
+      // Tafel rechts, an einer Einmündung links
+      const sd = mouthAt(c, at.idx, -1) > 0 && mouthAt(c, at.idx, 1) === 0 ? 1 : -1;
+      const p = { x: at.p.x + sd * n[at.idx].x * off, y: at.p.y + sd * n[at.idx].y * off };
       const post = new THREE.Mesh(postGeo2, postMat2);
       post.position.copy(w3(p));
       this.scene.add(post);

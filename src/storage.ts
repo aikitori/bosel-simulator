@@ -69,6 +69,7 @@ export function saveCourse(course: Course): void {
     points: course.points.map((p) => ({ x: round(p.x), y: round(p.y) })),
     cum: course.cum.map(round),
     halfWidth: course.halfWidth.map(round),
+    branches: course.branches?.map((b) => ({ ...b, s: round(b.s), points: b.points.map((p) => ({ x: round(p.x), y: round(p.y) })), halfWidth: b.halfWidth.map(round) })),
     buildings: course.buildings.map((b) => ({ height: b.height, footprint: b.footprint.map((p) => ({ x: round(p.x), y: round(p.y) })) })),
     water: course.water.map((w) => w.map((p) => ({ x: round(p.x), y: round(p.y) }))),
   };

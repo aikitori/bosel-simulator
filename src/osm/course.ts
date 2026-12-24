@@ -40,6 +40,16 @@ export interface Waterway {
   width: number;
 }
 
+/** Einmündende Seitenstraße, von der Mittellinie der Strecke weg (Punkte alle `STEP`). */
+export interface Branch {
+  /** Einmündung: Weg und Punktnummer auf der Strecke. */
+  s: number;
+  idx: number;
+  points: Vec2[];
+  halfWidth: number[];
+  surface: Surface;
+}
+
 /** Kulisse aus OSM: alles außer der Straße selbst. Ältere gespeicherte Strecken haben nur Teile davon. */
 export interface Scenery {
   buildings: Building[];
@@ -65,6 +75,8 @@ export interface Course extends Scenery {
   surface: Surface[];
   roadside: Roadside[];
   length: number;
+  /** Seitenstraßen, in die die Kugel rollen kann (fehlt bei älteren gespeicherten Strecken). */
+  branches?: Branch[];
 }
 
 export const STEP = 2;
@@ -83,13 +95,14 @@ export interface RawRoute {
 /**
  * Macht aus einer groben Wegpunktliste (z. B. OSM-Knoten) eine gleichmäßig abgetastete,
  * leicht geglättete Strecke. Eckige Kreuzungen werden so zu Kurven, die man auch mit der Kugel
- * „nehmen“ kann.
+ * „nehmen“ kann. `trace` nimmt die ungeglättete Linie und die herausgeschnittenen Abstecher auf.
  */
 export function buildCourse(
   name: string,
   origin: LatLon,
   raw: RawRoute,
   scenery: Scenery = { buildings: [], water: [] },
+  trace?: { line: Vec2[]; spurs: { line: Vec2[]; halfWidth: number; surface: Surface }[] },
 ): Course {
   const n = raw.points.length;
   if (n < 2) throw new Error('Strecke braucht mindestens zwei Punkte');
@@ -129,7 +142,11 @@ export function buildCourse(
   }
 
   // Stichwege: Rastet ein Wegpunkt in einer Seitenstraße ein, führt die Route hinein und zurück
-  for (const [from, count] of findSpurs(pts)) for (const arr of [pts, hw, surf, side]) arr.splice(from, count);
+  for (const [from, count] of findSpurs(pts)) {
+    trace?.spurs.push({ line: pts.slice(from - 1, from + count / 2), halfWidth: hw[from], surface: surf[from] });
+    for (const arr of [pts, hw, surf, side]) arr.splice(from, count);
+  }
+  if (trace) trace.line = pts;
 
   // 2. kurze Schnipsel (Querstraße, Radweg an der Kreuzung) dem Nachbarabschnitt zuschlagen
   const width = absorbShort(hw, MIN_RUN);

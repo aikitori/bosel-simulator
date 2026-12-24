@@ -16,6 +16,9 @@ Boßeln auf echten Straßen: Strecke aus OpenStreetMap wählen, zwei Teams werfe
 - `buildCourse` schneidet kurze Stichwege heraus (`findSpurs`: Wegpunkt in Seitenstraße eingerastet, bis 60 m hin und zurück).
   Danach schlägt es kurze Belag-/Rand-/Breiten-Schnipsel (< 26 m, `absorbShort`) dem Nachbarn zu und weitet enge
   Ecken auf (`widenBends`), damit sich Straße + Graben innen nicht falten. Gespeicherte Strecken bleiben, wie sie sind.
+- Seitenstraßen (`src/osm/branches.ts` → `Course.branches`): jede Straße, die die Route verlässt, bis 80 m; dazu die
+  herausgeschnittenen Stichwege. `mouthAt` öffnet Graben/Bordstein an der Einmündung (Bild und Physik), `branchAt` findet
+  die Seitenstraße an einer Stelle. Liegt die Kugel darin, hat ihre Lage (`Spot`) ein `at`; `s` zählt bis zur Einmündung.
 - Physik (`src/game/physics.ts`) ist rein und deterministisch (Seed) – Änderungen mit Tests absichern.
 - Datenquellen: Route von OSRM (FOSSGIS, Fahrrad-Profil, `src/osm/osrm.ts`). Grundlandschaft (Häuser,
   Flächen, Gewässer, Straßen mit Art/Belag) aus VersaTiles-Vektorkacheln z14 (`src/osm/tiles.ts`), übersetzt

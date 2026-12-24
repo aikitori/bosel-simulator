@@ -1,6 +1,7 @@
 import type { Vec2 } from '../geo';
 import { mulberry32 } from '../random';
-import { buildCourse, DITCH, VERGE, type Area, type Building, type Course, type RawRoute, type Tree } from './course';
+import { clearBranches, makeBranch } from './branches';
+import { buildCourse, DITCH, VERGE, type Area, type Branch, type Building, type Course, type RawRoute, type Tree } from './course';
 
 /**
  * Eingebaute Übungsstrecke ohne Internet: ein Landweg mit Kurven, einem Hof, einem
@@ -108,5 +109,11 @@ export function demoCourse(): Course {
   }
   const hedges = [[beside(250, -1, 30), beside(350, -1, 30)]];
   const waterways = [{ line: [beside(0, -1, 40), beside(200, -1, 40), beside(380, -1, 45)], width: 3 }];
-  return { ...base, buildings, trees, areas, hedges, waterways, water: [] };
+  // Seitenstraßen: zwei Feldwege, eine Straße im Dorf
+  const branches = [
+    makeBranch(base, [beside(230, -1, 0), beside(230, -1, 45, 6), beside(230, -1, 80, 20)], 1.6, 'gravel'),
+    makeBranch(base, [beside(560, 1, 0), beside(560, 1, 80, -15)], 1.6, 'dirt'),
+    makeBranch(base, [beside(960, 1, 0), beside(960, 1, 80)], 2.2, 'paved'),
+  ].filter((b): b is Branch => !!b);
+  return { ...base, branches, buildings, areas, waterways, water: [], ...clearBranches(branches, trees, hedges) };
 }
