@@ -268,5 +268,8 @@ export function courseFromRoute(name: string, r: RoutedLine, sceneryElements: Os
     surface: infos.map((i) => i.surface),
     roadside: infos.map((i) => i.roadside),
   };
-  return buildCourse(name, r.line[0], raw, parseScenery(sceneryElements, proj, points));
+  // Kulisse an der geglätteten Strecke ausrichten, damit an abgerundeten Ecken nichts auf der Straße steht
+  const course = buildCourse(name, r.line[0], raw);
+  const thinned = course.points.filter((_, i) => i % 4 === 0 || i === course.points.length - 1);
+  return { ...course, ...parseScenery(sceneryElements, proj, thinned) };
 }

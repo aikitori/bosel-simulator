@@ -66,6 +66,8 @@ const AREA_STYLE: Record<AreaKind, { tex: TextureName; tint: number; tile: numbe
 const WATER = 0x4a6f80;
 /** Gehwegbreite im Ort (optisch; physikalisch zählt die Bankette `VERGE`). */
 const WALK = 1.2;
+/** Punkte (je 2 m), über die Belag und Grabenende auslaufen. */
+const BLEND = 4;
 const CHUNK = 160;
 const VISIBLE = 520;
 const SHADOW = 110;
@@ -250,6 +252,7 @@ export class World {
     cols: (i: number) => { d: number; h: number; c: THREE.Color }[],
     tile: number,
     material: THREE.Material,
+    alpha?: (i: number) => number,
   ): void {
     const { points, cum } = this.course;
     const n = this.normals;
@@ -265,6 +268,7 @@ export class World {
         pos.push(points[i].x + n[i].x * d, h, -(points[i].y + n[i].y * d));
         uv.push(d / tile, cum[i] / tile);
         col.push(c.r, c.g, c.b);
+        if (alpha) col.push(alpha(i));
       }
     }
     for (let r = 0; r < to - from; r++) {
@@ -277,7 +281,7 @@ export class World {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, alpha ? 4 : 3));
     g.setIndex(idx);
     g.computeVertexNormals();
     const mesh = new THREE.Mesh(g, material);
@@ -304,20 +308,21 @@ export class World {
     for (const run of this.runs(c.surface)) {
       const style = SURFACE_TEX[run.value];
       const mat = new THREE.MeshLambertMaterial({ map: this.tex(style.tex), color: style.tint, vertexColors: true, side: THREE.DoubleSide });
-      this.ribbon(
-        run.from,
-        run.to,
-        (i) => {
-          const hw = c.halfWidth[i];
-          return [
-            { d: -hw, h: 0, c: white },
-            { d: 0, h: 0.04, c: white },
-            { d: hw, h: 0, c: white },
-          ];
-        },
-        style.tile,
-        mat,
-      );
+      const cols = (i: number) => {
+        const hw = c.halfWidth[i];
+        return [
+          { d: -hw, h: 0, c: white },
+          { d: 0, h: 0.04, c: white },
+          { d: hw, h: 0, c: white },
+        ];
+      };
+      this.ribbon(run.from, run.to, cols, style.tile, mat);
+      if (run.from === 0) continue;
+      // Belagswechsel: der neue Belag blendet über das Ende des vorigen ein
+      const start = Math.max(0, run.from - BLEND);
+      const fade = mat.clone();
+      Object.assign(fade, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+      this.ribbon(start, run.from, cols, style.tile, fade, (i) => (i - start) / (run.from - start));
     }
 
     const verge = new THREE.Color(0xf4fff0);
@@ -334,16 +339,18 @@ export class World {
         const at = (i: number, o: number) => side * (c.halfWidth[i] + o);
         if (run.value === 'ditch') {
           // Wo der Graben aufhört (Ortseingang), läuft er flach aus statt offen zu enden
-          const depth = (i: number) =>
-            -0.55 * Math.min(1, run.from === 0 ? 1 : (i - run.from) / 4, run.to === c.points.length - 1 ? 1 : (run.to - i) / 4);
+          const open = (i: number) =>
+            Math.min(1, run.from === 0 ? 1 : (i - run.from) / BLEND, run.to === c.points.length - 1 ? 1 : (run.to - i) / BLEND);
+          const depth = (i: number) => -0.55 * open(i);
+          const wet = (i: number) => bank.clone().lerp(water, open(i));
           this.ribbon(
             run.from,
             run.to,
             (i) => [
               { d: at(i, 0), h: 0, c: verge },
               { d: at(i, VERGE), h: -0.05, c: bank },
-              { d: at(i, VERGE + 0.5), h: depth(i), c: water },
-              { d: at(i, VERGE + DITCH - 0.5), h: depth(i), c: water },
+              { d: at(i, VERGE + 0.5), h: depth(i), c: wet(i) },
+              { d: at(i, VERGE + DITCH - 0.5), h: depth(i), c: wet(i) },
               { d: at(i, VERGE + DITCH), h: 0, c: bank },
             ],
             2.5,

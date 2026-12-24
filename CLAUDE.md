@@ -13,6 +13,8 @@ Boßeln auf echten Straßen: Strecke aus OpenStreetMap wählen, zwei Teams werfe
   (x, Höhe, −y) – immer über `w3()` in `world.ts`.
 - `Course` (`src/osm/course.ts`) ist alle `STEP` = 2 m abgetastet; Position auf der Strecke als
   `s` (Weg) und `d` (seitlich, positiv = links). `project()` mit `hint` suchen lassen.
+- `buildCourse` schlägt kurze Belag-/Rand-/Breiten-Schnipsel (< 26 m, `absorbShort`) dem Nachbarn zu und weitet enge
+  Ecken auf (`widenBends`), damit sich Straße + Graben innen nicht falten. Gespeicherte Strecken bleiben, wie sie sind.
 - Physik (`src/game/physics.ts`) ist rein und deterministisch (Seed) – Änderungen mit Tests absichern.
 - Datenquellen: Route von OSRM (FOSSGIS, Fahrrad-Profil, `src/osm/osrm.ts`). Grundlandschaft (Häuser,
   Flächen, Gewässer, Straßen mit Art/Belag) aus VersaTiles-Vektorkacheln z14 (`src/osm/tiles.ts`), übersetzt

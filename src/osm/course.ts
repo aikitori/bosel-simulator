@@ -128,12 +128,80 @@ export function buildCourse(
     side.push(raw.roadside[n - 2]);
   }
 
-  // 2. glätten (gleitender Mittelwert, Enden bleiben fest), Breite ebenfalls weich überblenden
-  const smoothed = smooth(pts, 4);
-  const smoothHw = smoothNumbers(hw, 6);
+  // 2. kurze Schnipsel (Querstraße, Radweg an der Kreuzung) dem Nachbarabschnitt zuschlagen
+  const width = absorbShort(hw, MIN_RUN);
+  const surfaces = absorbShort(surf, MIN_RUN);
+  const sides = absorbShort(side, MIN_RUN);
 
-  // 3. nach dem Glätten neu abtasten, damit die Abstände wieder genau STEP sind
-  return { ...resample(name, origin, smoothed, smoothHw, surf, side), ...scenery };
+  // 3. glätten (Enden bleiben fest), Breite ebenfalls weich überblenden, danach neu abtasten,
+  // damit die Abstände wieder genau STEP sind
+  const smoothHw = smoothNumbers(smoothNumbers(width, 6), 6);
+  let line = resample(name, origin, smooth(pts, 4), smoothHw, surfaces, sides);
+
+  // 4. enge Ecken so weit aufweiten, dass sich Fahrbahn und Graben an der Kurveninnenseite nicht
+  // überschlagen. Glätten rückt die Punkte zusammen, deshalb zwischendurch neu abtasten.
+  for (let round = 0; round < 40; round++) {
+    const wider = widenBends(line.points, line.halfWidth);
+    if (wider === line.points) break;
+    line = resample(name, origin, wider, line.halfWidth, line.surface, line.roadside);
+  }
+  // Aufgeweitete Ecken sind kürzer: Breitenwechsel dort noch einmal strecken
+  return { ...line, halfWidth: smoothNumbers(line.halfWidth, 6), ...scenery };
+}
+
+/** Kürzere Abschnitte (in Abtastpunkten, je `STEP`) mit eigenem Belag/Rand/Breite gelten als Störung. */
+const MIN_RUN = 13;
+/** Spielraum zwischen Kurvenmittelpunkt und äußerem Grabenrand. */
+const BEND_MARGIN = 1;
+
+/** Abschnitte mit weniger als `min` Punkten, kürzeste zuerst, dem längeren Nachbarn angleichen. */
+export function absorbShort<T>(values: T[], min: number): T[] {
+  const runs: { value: T; n: number }[] = [];
+  const add = (value: T, n: number) => {
+    const last = runs[runs.length - 1];
+    if (last && last.value === value) last.n += n;
+    else runs.push({ value, n });
+  };
+  for (const v of values) add(v, 1);
+  while (runs.length > 1) {
+    let k = 0;
+    for (let i = 1; i < runs.length; i++) if (runs[i].n < runs[k].n) k = i;
+    if (runs[k].n >= min) break;
+    runs[k].value = (runs[k - 1]?.n ?? 0) >= (runs[k + 1]?.n ?? 0) ? runs[k - 1].value : runs[k + 1].value;
+    for (const r of runs.splice(0)) add(r.value, r.n);
+  }
+  return runs.flatMap((r) => new Array<T>(r.n).fill(r.value));
+}
+
+/** Kurvenradius am Punkt `i` aus Richtungsänderung und Weg. */
+function bendRadius(pts: Vec2[], i: number): number {
+  const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]];
+  const ux = b.x - a.x;
+  const uy = b.y - a.y;
+  const vx = c.x - b.x;
+  const vy = c.y - b.y;
+  const turn = Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy));
+  return turn < 1e-6 ? Infinity : (Math.hypot(ux, uy) + Math.hypot(vx, vy)) / 2 / turn;
+}
+
+/** Zu enge Kurven örtlich ein Stück glätten; reicht der Radius überall, kommt `pts` selbst zurück. */
+function widenBends(pts: Vec2[], halfWidth: number[]): Vec2[] {
+  let out = pts;
+  for (let round = 0; round < 8; round++) {
+    const soften = new Uint8Array(out.length);
+    let tight = false;
+    for (let i = 1; i < out.length - 1; i++) {
+      if (bendRadius(out, i) >= halfWidth[i] + VERGE + DITCH + BEND_MARGIN) continue;
+      tight = true;
+      soften.fill(1, Math.max(1, i - 4), Math.min(out.length - 1, i + 5));
+    }
+    if (!tight) break;
+    const cur = out;
+    out = cur.map((p, i) =>
+      soften[i] ? { x: (cur[i - 1].x + 2 * p.x + cur[i + 1].x) / 4, y: (cur[i - 1].y + 2 * p.y + cur[i + 1].y) / 4 } : p,
+    );
+  }
+  return out;
 }
 
 function smooth(pts: Vec2[], radius: number): Vec2[] {
